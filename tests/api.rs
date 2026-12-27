@@ -357,7 +357,7 @@ async fn mallar_fylls_i_och_värden_escapas_i_html() {
         StatusCode::NO_CONTENT
     );
     let left = call(&app, "GET", "/api/templates", auth, None).await.2;
-    assert_eq!(left.as_array().unwrap().len(), 1);
+    assert_eq!(left.as_array().unwrap().len(), 2);
     assert_eq!(left[0]["name"], "lgjt");
 }
 
@@ -388,4 +388,19 @@ async fn lgjt_mallen_skickas_med_loggan_inbakad() {
     ] {
         assert!(mail.contains(part), "{part}: {mail}");
     }
+}
+
+#[tokio::test]
+async fn lösenordskoden_fylls_i() {
+    let (port, _) = fake_smtp().await;
+    let app = app(port).await;
+    let cookie = login(&app).await;
+    let (_, _, list) = call(&app, "GET", "/ui/templates", ("cookie", &cookie), None).await;
+    let t = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "lösenordskod")
+        .unwrap();
+    assert_eq!(t["variables"], json!(["kod", "giltighetstid"]));
 }

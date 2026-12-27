@@ -57,7 +57,7 @@ pub struct Job {
 
 pub fn open(path: &str) -> Result<Connection> {
     let c = Connection::open(path)?;
-    // Mallen "lgjt" läggs bara in när mallarna skapas, så en borttagen mall förblir borta.
+    // De inbyggda mallarna läggs bara in när mallarna skapas, så borttagna mallar förblir borta.
     let new_templates = !c.table_exists(None, "templates")?;
     c.execute_batch(
         "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
@@ -80,6 +80,14 @@ pub fn open(path: &str) -> Result<Connection> {
             "{{rubrik}}",
             Some(include_str!("../static/lgjt-mall.txt")),
             Some(include_str!("../static/lgjt-mall.html")),
+        )?;
+        save_template(
+            &c,
+            None,
+            "lösenordskod",
+            "Din kod för att återställa lösenordet",
+            Some(include_str!("../static/kod-mall.txt")),
+            Some(include_str!("../static/kod-mall.html")),
         )?;
     }
     Ok(c)

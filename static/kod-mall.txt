@@ -1,0 +1,9 @@
+Återställ ditt lösenord
+
+Din kod: {{kod}}
+
+Koden gäller i {{giltighetstid}}. Har du inte begärt en återställning kan du
+bortse från det här mailet. Dela aldrig koden med någon.
+
+-- 
+skickat med lgjt mailer · https://lgjt.xyz
