@@ -4,11 +4,12 @@
 //! lgjt mailer: HTTP-API och webbgränssnitt.
 pub mod db;
 pub mod mail;
+pub mod template;
 
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use lettre::Address;
 use lettre::message::Mailbox;
@@ -143,7 +144,11 @@ fn session(app: &App, h: &HeaderMap) -> ApiResult<()> {
 pub struct SendRequest {
     from: Option<String>,
     to: Vec<String>,
-    subject: String,
+    subject: Option<String>,
+    /// Namnet på en mall. `vars` fyller i dess `{{variabler}}`.
+    template: Option<String>,
+    #[serde(default)]
+    vars: HashMap<String, String>,
     text: Option<String>,
     html: Option<String>,
 }
@@ -176,12 +181,39 @@ fn sender(app: &App, requested: Option<&str>) -> ApiResult<Mailbox> {
 }
 
 fn enqueue(app: &App, req: SendRequest, key: Option<i64>) -> ApiResult<Response> {
-    let subject = req.subject.trim();
+    let (subject, text, html) = match &req.template {
+        None => (req.subject.unwrap_or_default(), req.text, req.html),
+        Some(name) => {
+            if req.text.is_some() || req.html.is_some() {
+                return Err(bad("ange antingen en mall eller text/html"));
+            }
+            let t = db::template(&app.db(), name)?
+                .ok_or_else(|| bad(format!("mallen {name} finns inte")))?;
+            let subject = req
+                .subject
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(t.subject);
+            let sources = [Some(subject.as_str()), t.text.as_deref(), t.html.as_deref()];
+            let missing: Vec<_> = template::variables(sources.into_iter().flatten())
+                .into_iter()
+                .filter(|v| !req.vars.contains_key(v))
+                .collect();
+            if !missing.is_empty() {
+                return Err(bad(format!("variabler saknas: {}", missing.join(", "))));
+            }
+            (
+                template::render(&subject, &req.vars, false),
+                t.text.map(|s| template::render(&s, &req.vars, false)),
+                t.html.map(|s| template::render(&s, &req.vars, true)),
+            )
+        }
+    };
+    let subject = subject.trim();
     if subject.is_empty() || subject.chars().any(char::is_control) {
         return Err(bad("ämne saknas eller innehåller styrtecken"));
     }
-    let text = req.text.filter(|s| !s.trim().is_empty());
-    let html = req.html.filter(|s| !s.trim().is_empty());
+    let text = text.filter(|s| !s.trim().is_empty());
+    let html = html.filter(|s| !s.trim().is_empty());
     if text.is_none() && html.is_none() {
         return Err(bad("ange text eller html"));
     }
@@ -313,6 +345,125 @@ async fn ui_message(
     status(&app, id, None)
 }
 
+/// Mallarna med sina variabelnamn.
+fn template_list(app: &App) -> ApiResult<Response> {
+    let list = db::templates(&app.db())?;
+    let list: Vec<_> = list
+        .into_iter()
+        .map(|t| {
+            let sources = [Some(t.subject.as_str()), t.text.as_deref(), t.html.as_deref()];
+            let variables = template::variables(sources.into_iter().flatten());
+            json!({ "id": t.id, "name": t.name, "subject": t.subject, "text": t.text, "html": t.html, "variables": variables })
+        })
+        .collect();
+    Ok(Json(list).into_response())
+}
+
+async fn api_templates(State(app): State<App>, h: HeaderMap) -> ApiResult<Response> {
+    api_key(&app, &h)?;
+    template_list(&app)
+}
+
+async fn ui_templates(State(app): State<App>, h: HeaderMap) -> ApiResult<Response> {
+    session(&app, &h)?;
+    template_list(&app)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TemplateRequest {
+    name: String,
+    subject: String,
+    text: Option<String>,
+    html: Option<String>,
+}
+
+fn save_template(app: &App, id: Option<i64>, req: TemplateRequest) -> ApiResult<Response> {
+    let (name, subject) = (req.name.trim(), req.subject.trim());
+    if name.is_empty() || name.len() > 100 || name.chars().any(char::is_control) {
+        return Err(bad("ange ett namn (högst 100 tecken)"));
+    }
+    if subject.is_empty() || subject.chars().any(char::is_control) {
+        return Err(bad("ämne saknas eller innehåller styrtecken"));
+    }
+    let text = req.text.filter(|s| !s.trim().is_empty());
+    let html = req.html.filter(|s| !s.trim().is_empty());
+    if text.is_none() && html.is_none() {
+        return Err(bad("ange text eller html"));
+    }
+    match db::save_template(
+        &app.db(),
+        id,
+        name,
+        subject,
+        text.as_deref(),
+        html.as_deref(),
+    ) {
+        Ok(Some(id)) => Ok((StatusCode::OK, Json(json!({ "id": id }))).into_response()),
+        Ok(None) => Err(Error(StatusCode::NOT_FOUND, "finns inte".into())),
+        Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::ConstraintViolation) => {
+            Err(Error(
+                StatusCode::CONFLICT,
+                format!("det finns redan en mall som heter {name}"),
+            ))
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
+async fn ui_add_template(
+    State(app): State<App>,
+    h: HeaderMap,
+    Json(req): Json<TemplateRequest>,
+) -> ApiResult<Response> {
+    session(&app, &h)?;
+    save_template(&app, None, req)
+}
+
+async fn ui_update_template(
+    State(app): State<App>,
+    h: HeaderMap,
+    Path(id): Path<i64>,
+    Json(req): Json<TemplateRequest>,
+) -> ApiResult<Response> {
+    session(&app, &h)?;
+    save_template(&app, Some(id), req)
+}
+
+async fn ui_delete_template(
+    State(app): State<App>,
+    h: HeaderMap,
+    Path(id): Path<i64>,
+) -> ApiResult<Response> {
+    session(&app, &h)?;
+    db::delete_template(&app.db(), id)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+#[derive(Deserialize)]
+struct Preview {
+    subject: String,
+    text: String,
+    html: String,
+    vars: HashMap<String, String>,
+}
+
+/// Förhandsvisning av en mall, även en som inte är sparad. Skickar ingenting.
+async fn ui_preview(
+    State(app): State<App>,
+    h: HeaderMap,
+    Json(p): Json<Preview>,
+) -> ApiResult<Response> {
+    session(&app, &h)?;
+    Ok(Json(json!({
+        "subject": template::render(&p.subject, &p.vars, false),
+        "text": template::render(&p.text, &p.vars, false),
+        "html": template::render(&p.html, &p.vars, true),
+        "variables": template::variables([p.subject.as_str(), &p.text, &p.html]),
+    }))
+    .into_response())
+}
+
 async fn ui_keys(State(app): State<App>, h: HeaderMap) -> ApiResult<Response> {
     session(&app, &h)?;
     let keys = db::keys(&app.db())?;
@@ -377,6 +528,13 @@ pub fn router(app: App) -> Router {
         .route("/health", get(|| async { "ok" }))
         .route("/api/send", post(api_send))
         .route("/api/messages/{id}", get(api_status))
+        .route("/api/templates", get(api_templates))
+        .route("/ui/templates", get(ui_templates).post(ui_add_template))
+        .route(
+            "/ui/templates/{id}",
+            put(ui_update_template).delete(ui_delete_template),
+        )
+        .route("/ui/preview", post(ui_preview))
         .route("/ui/login", post(login))
         .route("/ui/logout", post(logout))
         .route("/ui/send", post(ui_send))

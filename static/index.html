@@ -12,7 +12,7 @@
 <body>
 <nav class="nav">
   <strong>lgjt<span class="accent">.</span>mailer</strong>
-  <a href="#skicka">/skicka</a><a href="#utskick">/utskick</a><a href="#nycklar">/nycklar</a>
+  <a href="#skicka">/skicka</a><a href="#mallar">/mallar</a><a href="#utskick">/utskick</a><a href="#nycklar">/nycklar</a>
   <button id="logout" type="button" class="btn ml-auto" hidden>logga ut</button>
 </nav>
 <main class="mx-auto max-w-3xl px-4 py-8">
@@ -31,13 +31,34 @@
       <input class="input" id="from" list="senders" placeholder="t.ex. Tellus &lt;tellus@lgjt.xyz&gt;">
       <datalist id="senders"></datalist>
       <div class="label" id="allowed"></div></div>
+    <div><label class="label" for="template">mall</label>
+      <select class="input" id="template"></select></div>
     <div><label class="label" for="to">mottagare (en per rad eller kommaseparerade)</label>
       <textarea class="input" id="to" rows="4" required></textarea></div>
     <div><label class="label" for="subject">ämne</label><input class="input" id="subject" required></div>
+    <div id="vars" class="stack"></div>
+    <div id="freeform" class="stack">
     <div><label class="label" for="text">text</label><textarea class="input" id="text" rows="10"></textarea></div>
     <details><summary class="label">html (valfritt)</summary><textarea class="input" id="html" rows="8" aria-label="html"></textarea></details>
+    </div>
+    <iframe id="sendpreview" class="preview" sandbox="" title="förhandsvisning" hidden></iframe>
     <button class="btn btn-primary">Skicka</button>
   </form>
+
+  <section class="stack" data-page="mallar" hidden>
+    <h2 class="section-title">mallar</h2>
+    <div><label class="label" for="pick">redigera</label><select class="input" id="pick"></select></div>
+    <form id="tpl" class="stack">
+      <div><label class="label" for="tplname">namn (används i api:t)</label><input class="input" id="tplname" maxlength="100" required></div>
+      <div><label class="label" for="tplsubject">ämne</label><input class="input" id="tplsubject" required></div>
+      <div><label class="label" for="tplhtml">html – skriv {{namn}} där ett värde ska in</label><textarea class="input code" id="tplhtml" rows="14"></textarea></div>
+      <div><label class="label" for="tpltext">textversion (valfri)</label><textarea class="input" id="tpltext" rows="5"></textarea></div>
+      <div class="flex gap-2"><button class="btn btn-primary">Spara mall</button>
+        <button type="button" class="btn btn-danger" id="tpldelete" hidden>Ta bort</button></div>
+    </form>
+    <div class="label">förhandsvisning</div>
+    <iframe id="preview" class="preview" sandbox="" title="förhandsvisning"></iframe>
+  </section>
 
   <section class="stack" data-page="utskick" hidden>
     <h2 class="section-title">utskick</h2>

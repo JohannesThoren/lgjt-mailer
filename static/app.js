@@ -86,6 +86,97 @@ async function loadSenders() {
   $("allowed").textContent = allowed_from.length ? `tillåtna: ${[from, ...allowed_from].join(", ")}` : "";
 }
 
+// Grunden för en ny mall, så att man inte börjar från en tom ruta.
+const STARTER = `<!DOCTYPE html>
+<html lang="sv">
+<body style="margin:0;padding:24px;background:#f3f5f3;font-family:Arial,sans-serif;color:#0d1a12">
+  <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #d8e2da;padding:24px">
+    <h1 style="font-size:20px;margin:0 0 16px">{{rubrik}}</h1>
+    <p style="line-height:1.5;margin:0;white-space:pre-line">{{meddelande}}</p>
+  </div>
+</body>
+</html>`;
+
+let templates = [];
+const selected = () => templates.find((t) => String(t.id) === $("template").value);
+
+function options(select, first, keep) {
+  const all = [["", first], ...templates.map((t) => [String(t.id), t.name])];
+  select.replaceChildren(...all.map(([value, label]) => {
+    const option = el("option", label);
+    option.value = value;
+    return option;
+  }));
+  select.value = all.some(([value]) => value === keep) ? keep : "";
+}
+
+async function loadTemplates() {
+  templates = await api("GET", "/ui/templates");
+  options($("template"), "ingen mall", $("template").value);
+  options($("pick"), "+ ny mall", $("pick").value);
+}
+
+let previewRequest = 0;
+async function preview(frame, source, vars) {
+  const request = ++previewRequest;
+  const res = await api("POST", "/ui/preview", {
+    subject: source.subject, text: source.text ?? "", html: source.html ?? "", vars,
+  });
+  if (request !== previewRequest) return;
+  if (source.html) frame.srcdoc = res.html;
+  else {
+    const pre = el("pre", res.text);
+    frame.srcdoc = pre.outerHTML;
+  }
+}
+
+const sendVars = () => Object.fromEntries([...$("vars").querySelectorAll("textarea")].map((i) => [i.name, i.value]));
+
+// Tomma fält visas som {{namn}} i förhandsvisningen.
+const filled = (vars) => Object.fromEntries(Object.entries(vars).filter(([, v]) => v));
+
+async function previewSend() {
+  const t = selected();
+  if (t) await preview($("sendpreview"), { ...t, subject: $("subject").value }, filled(sendVars()));
+}
+
+async function chooseTemplate() {
+  const t = selected();
+  $("freeform").hidden = Boolean(t);
+  $("sendpreview").hidden = !t;
+  const old = sendVars();
+  $("vars").replaceChildren(...(t?.variables ?? []).map((name) => {
+    const wrap = el("div");
+    const label = el("label", name, "label");
+    const input = el("textarea", undefined, "input");
+    input.name = name;
+    input.id = `var-${name}`;
+    input.rows = 2;
+    input.value = old[name] ?? "";
+    label.htmlFor = input.id;
+    wrap.append(label, input);
+    return wrap;
+  }));
+  if (t) $("subject").value = t.subject;
+  await previewSend();
+}
+
+async function editTemplate() {
+  const t = templates.find((x) => String(x.id) === $("pick").value);
+  $("tplname").value = t?.name ?? "";
+  $("tplsubject").value = t?.subject ?? "{{rubrik}}";
+  $("tplhtml").value = t ? t.html ?? "" : STARTER;
+  $("tpltext").value = t ? t.text ?? "" : "{{rubrik}}\n\n{{meddelande}}";
+  $("tpldelete").hidden = !t;
+  await previewTemplate();
+}
+
+const draft = () => ({
+  name: $("tplname").value, subject: $("tplsubject").value, text: $("tpltext").value, html: $("tplhtml").value,
+});
+
+const previewTemplate = () => preview($("preview"), draft(), {});
+
 async function loadKeys() {
   const keys = await api("GET", "/ui/keys");
   $("keys").replaceChildren(...keys.map((k) =>
@@ -98,7 +189,7 @@ async function loadKeys() {
 
 function page() {
   const name = location.hash.slice(1);
-  return ["skicka", "utskick", "nycklar"].includes(name) ? name : "skicka";
+  return ["skicka", "mallar", "utskick", "nycklar"].includes(name) ? name : "skicka";
 }
 
 function showLogin() {
@@ -120,7 +211,17 @@ async function show() {
   }
   $("secret").textContent = "";
   $("created").hidden = true;
-  if (current === "skicka") await loadSenders();
+  if (current === "skicka") {
+    await loadSenders();
+    await loadTemplates();
+    await chooseTemplate();
+  }
+  if (current === "mallar") {
+    const editing = $("tplname").value;
+    await loadTemplates();
+    // Behåll ett påbörjat utkast när man byter flik.
+    if (!editing) await editTemplate();
+  }
   if (current === "utskick") await loadMessages();
   if (current === "nycklar") await loadKeys();
 }
@@ -145,11 +246,47 @@ onSubmit("login", async () => {
 onSubmit("send", async () => {
   const to = $("to").value.split(/[\s,;]+/).filter(Boolean);
   if (!confirm(`Skicka till ${to.length} mottagare?`)) return;
-  const res = await api("POST", "/ui/send", { from: $("from").value, to, subject: $("subject").value, text: $("text").value, html: $("html").value });
+  const content = selected()
+    ? { template: selected().name, vars: sendVars() }
+    : { text: $("text").value, html: $("html").value };
+  const res = await api("POST", "/ui/send", { from: $("from").value, to, subject: $("subject").value, ...content });
   $("send").reset();
   await loadSenders();
+  await chooseTemplate();
   notice(`✓ Utskick ${res.id} köat till ${res.recipients} mottagare.`);
 });
+
+onSubmit("tpl", async () => {
+  const id = $("pick").value;
+  const res = await api(id ? "PUT" : "POST", id ? `/ui/templates/${id}` : "/ui/templates", draft());
+  await loadTemplates();
+  $("pick").value = String(res.id);
+  $("tpldelete").hidden = false;
+  notice("✓ Mallen är sparad.");
+});
+
+$("tpldelete").addEventListener("click", () => run(async () => {
+  if (!confirm(`Ta bort mallen "${$("tplname").value}"? Det går inte att ångra.`)) return;
+  await api("DELETE", `/ui/templates/${$("pick").value}`);
+  $("pick").value = "";
+  await loadTemplates();
+  await editTemplate();
+}));
+
+let typing;
+function later(fn) {
+  clearTimeout(typing);
+  typing = setTimeout(() => run(fn), 300);
+}
+
+$("pick").addEventListener("change", () => run(editTemplate));
+$("template").addEventListener("change", () => run(async () => {
+  if (!selected()) $("subject").value = "";
+  await chooseTemplate();
+}));
+$("tpl").addEventListener("input", () => later(previewTemplate));
+$("vars").addEventListener("input", () => later(previewSend));
+$("subject").addEventListener("input", () => later(previewSend));
 
 onSubmit("newkey", async () => {
   const res = await api("POST", "/ui/keys", { name: $("keyname").value });

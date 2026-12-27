@@ -9,6 +9,15 @@ use sha2::{Digest, Sha256};
 pub const MAX_ATTEMPTS: i64 = 4;
 
 #[derive(Serialize)]
+pub struct Template {
+    pub id: i64,
+    pub name: String,
+    pub subject: String,
+    pub text: Option<String>,
+    pub html: Option<String>,
+}
+
+#[derive(Serialize)]
 pub struct Key {
     pub id: i64,
     pub name: String,
@@ -57,6 +66,8 @@ pub fn open(path: &str) -> Result<Connection> {
          CREATE TABLE IF NOT EXISTS recipients(id INTEGER PRIMARY KEY, message_id INTEGER NOT NULL REFERENCES messages(id),
              email TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', attempts INTEGER NOT NULL DEFAULT 0,
              next_attempt INTEGER NOT NULL DEFAULT 0, error TEXT);
+         CREATE TABLE IF NOT EXISTS templates(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, subject TEXT NOT NULL,
+             text TEXT, html TEXT);
          CREATE INDEX IF NOT EXISTS recipients_queue ON recipients(status, next_attempt);",
     )?;
     Ok(c)
@@ -181,5 +192,62 @@ pub fn finish(c: &Connection, job: &Job, error: Option<(String, bool)>) -> Resul
         "UPDATE recipients SET status=?1, attempts=?2, next_attempt=unixepoch()+?3, error=?4 WHERE id=?5",
         params![status, attempts, delay, error, job.id],
     )?;
+    Ok(())
+}
+
+fn template_row(r: &rusqlite::Row) -> Result<Template> {
+    Ok(Template {
+        id: r.get(0)?,
+        name: r.get(1)?,
+        subject: r.get(2)?,
+        text: r.get(3)?,
+        html: r.get(4)?,
+    })
+}
+
+pub fn templates(c: &Connection) -> Result<Vec<Template>> {
+    c.prepare("SELECT id, name, subject, text, html FROM templates ORDER BY name")?
+        .query_map([], template_row)?
+        .collect()
+}
+
+pub fn template(c: &Connection, name: &str) -> Result<Option<Template>> {
+    c.query_row(
+        "SELECT id, name, subject, text, html FROM templates WHERE name=?1",
+        [name],
+        template_row,
+    )
+    .optional()
+}
+
+/// `id = None` skapar en ny mall. Returnerar mallens id, eller `None` om `id` inte finns.
+pub fn save_template(
+    c: &Connection,
+    id: Option<i64>,
+    name: &str,
+    subject: &str,
+    text: Option<&str>,
+    html: Option<&str>,
+) -> Result<Option<i64>> {
+    match id {
+        None => {
+            c.execute(
+                "INSERT INTO templates(name, subject, text, html) VALUES(?1, ?2, ?3, ?4)",
+                params![name, subject, text, html],
+            )?;
+            Ok(Some(c.last_insert_rowid()))
+        }
+        Some(id) => {
+            let n = c.execute(
+                "UPDATE templates SET name=?1, subject=?2, text=?3, html=?4 WHERE id=?5",
+                params![name, subject, text, html, id],
+            )?;
+            Ok((n > 0).then_some(id))
+        }
+    }
+}
+
+pub fn delete_template(c: &Connection, id: i64) -> Result<()> {
+    c.execute("DELETE FROM templates WHERE id=?1", [id])?;
     Ok(())
 }

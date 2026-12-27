@@ -298,3 +298,66 @@ async fn avsändaren_kan_väljas_bland_de_tillåtna() {
     assert!(mails[1].contains("tellus@LGJT.xyz"));
     assert!(mails[2].contains("From: larm@example.org"));
 }
+
+#[tokio::test]
+async fn mallar_fylls_i_och_värden_escapas_i_html() {
+    let (port, mails) = fake_smtp().await;
+    let app = app(port).await;
+    let cookie = login(&app).await;
+    let ui = ("cookie", cookie.as_str());
+    let tpl = json!({"name": "larm", "subject": "Larm: {{ server }}", "text": "{{server}} säger {{besked}}",
+                     "html": "<p>{{besked}}</p><style>a{{ x y }}</style>"});
+    let (status, _, saved) = call(&app, "POST", "/ui/templates", ui, Some(tpl.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        call(&app, "POST", "/ui/templates", ui, Some(tpl.clone()))
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+
+    let key = new_key(&app, &cookie, "k").await;
+    let auth = ("authorization", key.as_str());
+    let (_, _, list) = call(&app, "GET", "/api/templates", auth, None).await;
+    assert_eq!(list[0]["variables"], json!(["besked", "server"]));
+
+    let missing =
+        json!({"to": ["a@example.com"], "template": "larm", "vars": {"server": "tellus"}});
+    let (status, _, body) = call(&app, "POST", "/api/send", auth, Some(missing)).await;
+    assert_eq!(
+        (status, body["error"].as_str().unwrap()),
+        (StatusCode::BAD_REQUEST, "variabler saknas: besked")
+    );
+
+    let inject = json!({"to": ["a@example.com"], "template": "larm", "vars": {"server": "x\r\nBcc: b@example.com", "besked": "hej"}});
+    assert_eq!(
+        call(&app, "POST", "/api/send", auth, Some(inject)).await.0,
+        StatusCode::BAD_REQUEST
+    );
+
+    let ok = json!({"to": ["a@example.com"], "template": "larm", "vars": {"server": "tellus", "besked": "<b>{{server}}</b>"}});
+    assert_eq!(
+        call(&app, "POST", "/api/send", auth, Some(ok)).await.0,
+        StatusCode::ACCEPTED
+    );
+    while mail::send_next(&app).await {}
+    let mail = mails.lock().unwrap()[0].clone();
+    assert!(mail.contains("Subject: Larm: tellus"), "{mail}");
+    // Texten lämnas orörd, html escapas, och värdet expanderas inte en gång till.
+    assert!(mail.contains("<b>{{server}}</b>"), "{mail}");
+    assert!(mail.contains("&lt;b&gt;{{server}}&lt;/b&gt;"), "{mail}");
+
+    let uri = format!("/ui/templates/{}", saved["id"]);
+    assert_eq!(
+        call(&app, "PUT", &uri, ui, Some(tpl)).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(&app, "DELETE", &uri, ui, None).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        call(&app, "GET", "/api/templates", auth, None).await.2,
+        json!([])
+    );
+}

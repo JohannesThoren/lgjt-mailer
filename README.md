@@ -57,6 +57,28 @@ Status `sent` betyder att SMTP-servern tog emot mailet. Tillfälliga fel försö
 igen efter 1, 4 och 16 minuter. Om appen stoppas mitt i en sändning kan det
 mailet skickas en gång till.
 
+## Mallar
+
+Skapa mallar under `/mallar`. Skriv `{{namn}}` i ämne, HTML eller text där ett
+värde ska in. En ny mall börjar med en färdig HTML-grund, så ofta räcker det att
+spara den och bara fylla i värdena när du skickar.
+
+```sh
+curl -X POST http://localhost:8080/api/send \
+  -H "Authorization: Bearer $LGJT_MAILER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"to":["a@example.com"],"template":"notis","vars":{"rubrik":"Backup klar","meddelande":"Allt gick bra."}}'
+```
+
+- Alla variabler i mallen måste ha ett värde, annars blir svaret `400`.
+- Värden escapas i HTML, så de visas som text och kan inte innehålla egen HTML.
+- `subject` kan anges för att ersätta mallens ämne. `text` och `html` går inte
+  att kombinera med en mall.
+- `GET /api/templates` listar mallarna och deras variabler. Alla nycklar kan
+  använda alla mallar.
+- Radbrytningar i ett värde syns i textversionen men inte i HTML, om inte mallen
+  har `white-space:pre-line` på elementet.
+
 ## Utveckling
 
 ```sh
