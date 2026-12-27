@@ -60,7 +60,8 @@ mailet skickas en gång till.
 ## Mallar
 
 Skapa mallar under `/mallar`. Skriv `{{namn}}` i ämne, HTML eller text där ett
-värde ska in. En ny mall börjar med en färdig HTML-grund, så ofta räcker det att
+värde ska in. Du hittar på fälten själv, till exempel `{{server}}` eller
+`{{antal filer}}`, och mailern frågar efter dem när du skickar. En ny mall börjar med en färdig HTML-grund, så ofta räcker det att
 spara den och bara fylla i värdena när du skickar.
 
 ```sh

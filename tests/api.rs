@@ -306,7 +306,7 @@ async fn mallar_fylls_i_och_värden_escapas_i_html() {
     let cookie = login(&app).await;
     let ui = ("cookie", cookie.as_str());
     let tpl = json!({"name": "larm", "subject": "Larm: {{ server }}", "text": "{{server}} säger {{besked}}",
-                     "html": "<p>{{besked}}</p><style>a{{ x y }}</style>"});
+                     "html": "<p>{{besked}}</p><style>a{{ a.b }}</style>"});
     let (status, _, saved) = call(&app, "POST", "/ui/templates", ui, Some(tpl.clone())).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
@@ -319,7 +319,7 @@ async fn mallar_fylls_i_och_värden_escapas_i_html() {
     let key = new_key(&app, &cookie, "k").await;
     let auth = ("authorization", key.as_str());
     let (_, _, list) = call(&app, "GET", "/api/templates", auth, None).await;
-    assert_eq!(list[0]["variables"], json!(["besked", "server"]));
+    assert_eq!(list[0]["variables"], json!(["server", "besked"]));
 
     let missing =
         json!({"to": ["a@example.com"], "template": "larm", "vars": {"server": "tellus"}});
@@ -360,4 +360,13 @@ async fn mallar_fylls_i_och_värden_escapas_i_html() {
         call(&app, "GET", "/api/templates", auth, None).await.2,
         json!([])
     );
+}
+
+#[test]
+fn egna_fält_hittas_i_skrivordning() {
+    let found = lgjt_mailer::template::variables([
+        "{{Antal filer}} på {{ server-namn }}",
+        "{{ö}} {{Antal filer}}",
+    ]);
+    assert_eq!(found, ["Antal filer", "server-namn", "ö"]);
 }

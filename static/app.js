@@ -123,6 +123,11 @@ async function preview(frame, source, vars) {
     subject: source.subject, text: source.text ?? "", html: source.html ?? "", vars,
   });
   if (request !== previewRequest) return;
+  if (frame.id === "preview") {
+    $("fields").textContent = res.variables.length
+      ? `fält att fylla i: ${res.variables.join(", ")}`
+      : "inga fält – skriv t.ex. {{server}} för att skapa ett";
+  }
   if (source.html) frame.srcdoc = res.html;
   else {
     const pre = el("pre", res.text);
