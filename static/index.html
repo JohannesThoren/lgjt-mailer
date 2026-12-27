@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<!-- Copyright (c) 2026 Johannes Thorén. All rights reserved.
+     Licensed under the LGJT License v1.1. See LICENSE in the project root. -->
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lgjt mailer</title>
+<link rel="stylesheet" href="/lgjt.css">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<nav class="nav">
+  <strong>lgjt<span class="accent">.</span>mailer</strong>
+  <a href="#skicka">/skicka</a><a href="#utskick">/utskick</a><a href="#nycklar">/nycklar</a>
+  <button id="logout" type="button" class="btn ml-auto" hidden>logga ut</button>
+</nav>
+<main class="mx-auto max-w-3xl px-4 py-8">
+  <p id="notice" role="status" aria-live="polite"></p>
+
+  <form id="login" class="card stack" hidden>
+    <h1>Logga in</h1>
+    <div><label class="label" for="password">lösenord</label>
+      <input class="input" id="password" type="password" autocomplete="current-password" required></div>
+    <button class="btn btn-primary">Logga in</button>
+  </form>
+
+  <form id="send" class="stack" data-page="skicka" hidden>
+    <h2 class="section-title">nytt utskick</h2>
+    <div><label class="label" for="from">från</label>
+      <input class="input" id="from" list="senders" placeholder="t.ex. Tellus &lt;tellus@lgjt.xyz&gt;">
+      <datalist id="senders"></datalist>
+      <div class="label" id="allowed"></div></div>
+    <div><label class="label" for="to">mottagare (en per rad eller kommaseparerade)</label>
+      <textarea class="input" id="to" rows="4" required></textarea></div>
+    <div><label class="label" for="subject">ämne</label><input class="input" id="subject" required></div>
+    <div><label class="label" for="text">text</label><textarea class="input" id="text" rows="10"></textarea></div>
+    <details><summary class="label">html (valfritt)</summary><textarea class="input" id="html" rows="8" aria-label="html"></textarea></details>
+    <button class="btn btn-primary">Skicka</button>
+  </form>
+
+  <section class="stack" data-page="utskick" hidden>
+    <h2 class="section-title">utskick</h2>
+    <div class="card overflow-x-auto p-0"><table class="table">
+      <thead><tr><th>ämne</th><th>från</th><th>källa</th><th>skapat</th><th>status</th></tr></thead>
+      <tbody id="messages"></tbody>
+    </table></div>
+    <div id="detail" class="card overflow-x-auto p-0" hidden><table class="table">
+      <thead><tr><th>mottagare</th><th>status</th><th>fel</th></tr></thead>
+      <tbody id="recipients"></tbody>
+    </table></div>
+  </section>
+
+  <section class="stack" data-page="nycklar" hidden>
+    <h2 class="section-title">api-nycklar</h2>
+    <form id="newkey" class="flex gap-2">
+      <input class="input" id="keyname" placeholder="namn, t.ex. tellus-backup" aria-label="namn på nyckeln" maxlength="100" required>
+      <button class="btn btn-primary">Skapa</button>
+    </form>
+    <div id="created" class="card" hidden>
+      <div class="label">ny nyckel – visas bara nu</div><code id="secret"></code>
+    </div>
+    <div class="card overflow-x-auto p-0"><table class="table">
+      <thead><tr><th>namn</th><th>skapad</th><th></th></tr></thead>
+      <tbody id="keys"></tbody>
+    </table></div>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
