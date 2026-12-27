@@ -356,10 +356,9 @@ async fn mallar_fylls_i_och_värden_escapas_i_html() {
         call(&app, "DELETE", &uri, ui, None).await.0,
         StatusCode::NO_CONTENT
     );
-    assert_eq!(
-        call(&app, "GET", "/api/templates", auth, None).await.2,
-        json!([])
-    );
+    let left = call(&app, "GET", "/api/templates", auth, None).await.2;
+    assert_eq!(left.as_array().unwrap().len(), 1);
+    assert_eq!(left[0]["name"], "lgjt");
 }
 
 #[test]
@@ -369,4 +368,24 @@ fn egna_fält_hittas_i_skrivordning() {
         "{{ö}} {{Antal filer}}",
     ]);
     assert_eq!(found, ["Antal filer", "server-namn", "ö"]);
+}
+
+#[tokio::test]
+async fn lgjt_mallen_skickas_med_loggan_inbakad() {
+    let (port, mails) = fake_smtp().await;
+    let app = app(port).await;
+    let cookie = login(&app).await;
+    let msg = json!({"to": ["a@example.com"], "template": "lgjt", "vars": {"rubrik": "Hej", "meddelande": "Test"}});
+    let (status, _, _) = call(&app, "POST", "/ui/send", ("cookie", &cookie), Some(msg)).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    while mail::send_next(&app).await {}
+    let mail = mails.lock().unwrap()[0].clone();
+    for part in [
+        "multipart/alternative",
+        "multipart/related",
+        "Content-ID: <lgjt-logo>",
+        "image/png",
+    ] {
+        assert!(mail.contains(part), "{part}: {mail}");
+    }
 }

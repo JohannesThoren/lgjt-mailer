@@ -525,6 +525,10 @@ pub fn router(app: App) -> Router {
             asset!("utilities.css", "text/css; charset=utf-8"),
         )
         .route("/app.css", asset!("app.css", "text/css; charset=utf-8"))
+        .route(
+            "/logo.png",
+            get(|| async { ([(header::CONTENT_TYPE, "image/png")], mail::LOGO) }),
+        )
         .route("/health", get(|| async { "ok" }))
         .route("/api/send", post(api_send))
         .route("/api/messages/{id}", get(api_status))

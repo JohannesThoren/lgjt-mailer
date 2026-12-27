@@ -57,6 +57,8 @@ pub struct Job {
 
 pub fn open(path: &str) -> Result<Connection> {
     let c = Connection::open(path)?;
+    // Mallen "lgjt" läggs bara in när mallarna skapas, så en borttagen mall förblir borta.
+    let new_templates = !c.table_exists(None, "templates")?;
     c.execute_batch(
         "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
          CREATE TABLE IF NOT EXISTS api_keys(id INTEGER PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE,
@@ -70,6 +72,16 @@ pub fn open(path: &str) -> Result<Connection> {
              text TEXT, html TEXT);
          CREATE INDEX IF NOT EXISTS recipients_queue ON recipients(status, next_attempt);",
     )?;
+    if new_templates {
+        save_template(
+            &c,
+            None,
+            "lgjt",
+            "{{rubrik}}",
+            Some(include_str!("../static/lgjt-mall.txt")),
+            Some(include_str!("../static/lgjt-mall.html")),
+        )?;
+    }
     Ok(c)
 }
 

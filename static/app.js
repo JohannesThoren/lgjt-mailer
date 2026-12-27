@@ -128,7 +128,7 @@ async function preview(frame, source, vars) {
       ? `fält att fylla i: ${res.variables.join(", ")}`
       : "inga fält – skriv t.ex. {{server}} för att skapa ett";
   }
-  if (source.html) frame.srcdoc = res.html;
+  if (source.html) frame.srcdoc = res.html.replaceAll("cid:lgjt-logo", `${location.origin}/logo.png`);
   else {
     const pre = el("pre", res.text);
     frame.srcdoc = pre.outerHTML;
